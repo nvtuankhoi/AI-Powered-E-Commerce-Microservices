@@ -1,0 +1,381 @@
+version: '3.8'
+
+services:
+  # ─── Databases ────────────────────────────────────────────────────────────
+  mysql-user:
+    image: mysql:8.0
+    container_name: ecom-mysql-user
+    environment:
+      MYSQL_DATABASE: userdb
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_USER: userservice
+      MYSQL_PASSWORD: userpass
+    volumes:
+      - mysql_user_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-prootpass"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ecom-net
+
+  postgres-product:
+    image: postgres:15-alpine
+    container_name: ecom-postgres-product
+    environment:
+      POSTGRES_DB: productdb
+      POSTGRES_USER: productservice
+      POSTGRES_PASSWORD: productpass
+    volumes:
+      - postgres_product_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U productservice -d productdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ecom-net
+
+  postgres-cart:
+    image: postgres:15-alpine
+    container_name: ecom-postgres-cart
+    environment:
+      POSTGRES_DB: cartdb
+      POSTGRES_USER: cartservice
+      POSTGRES_PASSWORD: cartpass
+    volumes:
+      - postgres_cart_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cartservice -d cartdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ecom-net
+
+  postgres-order:
+    image: postgres:15-alpine
+    container_name: ecom-postgres-order
+    environment:
+      POSTGRES_DB: orderdb
+      POSTGRES_USER: orderservice
+      POSTGRES_PASSWORD: orderpass
+    volumes:
+      - postgres_order_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderservice -d orderdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ecom-net
+
+  postgres-payment:
+    image: postgres:15-alpine
+    container_name: ecom-postgres-payment
+    environment:
+      POSTGRES_DB: paymentdb
+      POSTGRES_USER: paymentservice
+      POSTGRES_PASSWORD: paymentpass
+    volumes:
+      - postgres_payment_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paymentservice -d paymentdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ecom-net
+
+  postgres-shipping:
+    image: postgres:15-alpine
+    container_name: ecom-postgres-shipping
+    environment:
+      POSTGRES_DB: shippingdb
+      POSTGRES_USER: shippingservice
+      POSTGRES_PASSWORD: shippingpass
+    volumes:
+      - postgres_shipping_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shippingservice -d shippingdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ecom-net
+
+  postgres-interaction:
+    image: postgres:15-alpine
+    container_name: ecom-postgres-interaction
+    environment:
+      POSTGRES_DB: interactiondb
+      POSTGRES_USER: interactionservice
+      POSTGRES_PASSWORD: interactionpass
+    volumes:
+      - postgres_interaction_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U interactionservice -d interactiondb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ecom-net
+
+  neo4j:
+    image: neo4j:5.18
+    container_name: ecom-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/password
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1G
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - ecom-net
+
+  # ─── Application Services ─────────────────────────────────────────────────
+  user-service:
+    build:
+      context: ../user-service
+      dockerfile: Dockerfile
+    container_name: ecom-user-service
+    ports:
+      - "8000:8000"
+    depends_on:
+      mysql-user:
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql-user
+      DB_NAME: userdb
+      DB_USER: userservice
+      DB_PASSWORD: userpass
+      DB_PORT: "3306"
+      SECRET_KEY: ${SECRET_KEY:-django-dev-secret-key-change-in-production}
+      DEBUG: "True"
+    networks:
+      - ecom-net
+    restart: on-failure
+
+  product-service:
+    build:
+      context: ../product-service
+      dockerfile: Dockerfile
+    container_name: ecom-product-service
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres-product:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres-product
+      DB_NAME: productdb
+      DB_USER: productservice
+      DB_PASSWORD: productpass
+      DB_PORT: "5432"
+      SECRET_KEY: ${SECRET_KEY:-django-dev-secret-key-change-in-production}
+      DEBUG: "True"
+    networks:
+      - ecom-net
+    restart: on-failure
+
+  cart-service:
+    build:
+      context: ../cart-service
+      dockerfile: Dockerfile
+    container_name: ecom-cart-service
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres-cart:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres-cart
+      DB_NAME: cartdb
+      DB_USER: cartservice
+      DB_PASSWORD: cartpass
+      DB_PORT: "5432"
+      SECRET_KEY: ${SECRET_KEY:-django-dev-secret-key-change-in-production}
+      DEBUG: "True"
+      PRODUCT_SERVICE_URL: http://product-service:8001
+      INTERACTION_SERVICE_URL: http://interaction-service:8007
+    networks:
+      - ecom-net
+    restart: on-failure
+
+  order-service:
+    build:
+      context: ../order-service
+      dockerfile: Dockerfile
+    container_name: ecom-order-service
+    ports:
+      - "8003:8003"
+    depends_on:
+      postgres-order:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres-order
+      DB_NAME: orderdb
+      DB_USER: orderservice
+      DB_PASSWORD: orderpass
+      DB_PORT: "5432"
+      SECRET_KEY: ${SECRET_KEY:-django-dev-secret-key-change-in-production}
+      DEBUG: "True"
+      CART_SERVICE_URL: http://cart-service:8002
+      PAYMENT_SERVICE_URL: http://payment-service:8004
+      SHIPPING_SERVICE_URL: http://shipping-service:8005
+      INTERACTION_SERVICE_URL: http://interaction-service:8007
+    networks:
+      - ecom-net
+    restart: on-failure
+
+  payment-service:
+    build:
+      context: ../payment-service
+      dockerfile: Dockerfile
+    container_name: ecom-payment-service
+    ports:
+      - "8004:8004"
+    depends_on:
+      postgres-payment:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres-payment
+      DB_NAME: paymentdb
+      DB_USER: paymentservice
+      DB_PASSWORD: paymentpass
+      DB_PORT: "5432"
+      SECRET_KEY: ${SECRET_KEY:-django-dev-secret-key-change-in-production}
+      DEBUG: "True"
+    networks:
+      - ecom-net
+    restart: on-failure
+
+  shipping-service:
+    build:
+      context: ../shipping-service
+      dockerfile: Dockerfile
+    container_name: ecom-shipping-service
+    ports:
+      - "8005:8005"
+    depends_on:
+      postgres-shipping:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres-shipping
+      DB_NAME: shippingdb
+      DB_USER: shippingservice
+      DB_PASSWORD: shippingpass
+      DB_PORT: "5432"
+      DEBUG: "True"
+      ORDER_SERVICE_URL: http://order-service:8003
+    networks:
+      - ecom-net
+    restart: on-failure
+
+  ai-service:
+    build:
+      context: ../ai-service
+      dockerfile: Dockerfile
+    container_name: ecom-ai-service
+    ports:
+      - "8006:8006"
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    environment:
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: password
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      INTERACTION_SERVICE_URL: http://interaction-service:8007
+      PRODUCT_SERVICE_URL: http://product-service:8001
+      MODEL_DIR: /var/lib/ai_models
+      DATASET_DIR: /app/datasets
+    volumes:
+      - ../datasets:/app/datasets:ro
+      - ai_model_data:/var/lib/ai_models
+    networks:
+      - ecom-net
+    restart: on-failure
+
+  interaction-service:
+    build:
+      context: ../interaction-service
+      dockerfile: Dockerfile
+    container_name: ecom-interaction-service
+    ports:
+      - "8007:8007"
+    depends_on:
+      postgres-interaction:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres-interaction
+      DB_NAME: interactiondb
+      DB_USER: interactionservice
+      DB_PASSWORD: interactionpass
+      DB_PORT: "5432"
+      DEBUG: "True"
+    networks:
+      - ecom-net
+    restart: on-failure
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: ecom-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      VITE_API_BASE: http://localhost/api
+    networks:
+      - ecom-net
+    restart: on-failure
+
+  gateway:
+    image: nginx:1.25-alpine
+    container_name: ecom-gateway
+    ports:
+      - "80:80"
+    volumes:
+      - ../gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - user-service
+      - product-service
+      - cart-service
+      - order-service
+      - payment-service
+      - shipping-service
+      - ai-service
+      - interaction-service
+      - frontend
+    networks:
+      - ecom-net
+    restart: on-failure
+
+# ─── Volumes ────────────────────────────────────────────────────────────────
+volumes:
+  mysql_user_data:
+  postgres_product_data:
+  postgres_cart_data:
+  postgres_order_data:
+  postgres_payment_data:
+  postgres_shipping_data:
+  postgres_interaction_data:
+  neo4j_data:
+  ai_model_data:
+
+# ─── Network ────────────────────────────────────────────────────────────────
+networks:
+  ecom-net:
+    driver: bridge
